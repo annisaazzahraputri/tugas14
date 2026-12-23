@@ -1,3 +1,4 @@
+
 generator client {
   provider = "prisma-client-js"
 }
@@ -30,6 +31,12 @@ model Order {
   updatedAt  DateTime    @updatedAt
   userId     String
   user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Index untuk pencarian pesanan berdasarkan user dan tanggal
+  @@index([userId, createdAt])
+
+  // Index untuk filter status dan pengurutan tanggal
+  @@index([userId, status, createdAt])
 }
 
 enum OrderStatus {
