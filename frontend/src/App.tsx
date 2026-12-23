@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from 'react';
 import { api } from './services/api';
 
@@ -27,6 +26,13 @@ type OrdersResult = {
   totalPages: number;
 };
 
+type AiDraft = {
+  customer: string;
+  service: 'Cuci Kering' | 'Cuci Setrika' | 'Setrika Saja' | 'Express';
+  weightKg: number;
+  notes: string;
+};
+
 export default function App() {
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [user, setUser] = useState<User | null>(null);
@@ -50,6 +56,12 @@ export default function App() {
   const [weightKg, setWeightKg] = useState(1);
   const [pricePerKg, setPricePerKg] = useState(7000);
   const [notes, setNotes] = useState('');
+
+  // Groq AI
+  const [aiDescription, setAiDescription] = useState('');
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiDraft, setAiDraft] = useState<AiDraft | null>(null);
+
   const [message, setMessage] = useState('');
 
   // =====================================
@@ -72,11 +84,8 @@ export default function App() {
       `/orders?${params.toString()}`,
     );
 
-    // Jika halaman terakhir kosong setelah data dihapus,
-    // otomatis kembali ke halaman terakhir yang tersedia.
     if (result.totalPages > 0 && nextPage > result.totalPages) {
       params.set('page', String(result.totalPages));
-
       result = await api(`/orders?${params.toString()}`);
     }
 
@@ -92,6 +101,67 @@ export default function App() {
   async function changeStatusFilter(nextStatus: OrderStatusFilter) {
     setStatusFilter(nextStatus);
     await loadOrders(1, nextStatus);
+  }
+
+  // =====================================
+  // GROQ AI - GENERATE DRAFT
+  // =====================================
+  async function generateAiDraft(e: React.FormEvent) {
+    e.preventDefault();
+
+    if (aiDescription.trim().length < 5) {
+      setMessage('Deskripsi minimal 5 karakter.');
+      return;
+    }
+
+    setAiLoading(true);
+    setAiDraft(null);
+    setMessage('Groq AI sedang membuat draf pesanan...');
+
+    try {
+      const result = await api('/ai/laundry-draft', {
+        method: 'POST',
+        body: JSON.stringify({
+          description: aiDescription.trim(),
+        }),
+      });
+
+      if (!result.draft) {
+        throw new Error('Respons AI tidak valid.');
+      }
+
+      setAiDraft(result.draft);
+      setMessage(
+        'Draf AI berhasil dibuat. Periksa hasilnya sebelum digunakan.',
+      );
+    } catch (error) {
+      setAiDraft(null);
+      setMessage(
+        error instanceof Error
+          ? error.message
+          : 'Gagal menghubungi layanan AI Groq.',
+      );
+    } finally {
+      setAiLoading(false);
+    }
+  }
+
+  // =====================================
+  // HUMAN-IN-THE-LOOP
+  // =====================================
+  function applyAiDraft() {
+    if (!aiDraft) return;
+
+    setCustomer(aiDraft.customer);
+    setService(aiDraft.service);
+    setWeightKg(aiDraft.weightKg);
+    setNotes(aiDraft.notes);
+
+    setAiDraft(null);
+
+    setMessage(
+      'Draf dimasukkan ke form. Periksa kembali sebelum menyimpan pesanan.',
+    );
   }
 
   // =====================================
@@ -145,8 +215,8 @@ export default function App() {
         );
 
         setUser(result.user);
-
         setStatusFilter('SEMUA');
+
         await loadOrders(1, 'SEMUA');
 
         setMessage('Login berhasil.');
@@ -182,7 +252,6 @@ export default function App() {
       setWeightKg(1);
       setNotes('');
 
-      // Tampilkan kembali semua pesanan dari halaman pertama.
       setStatusFilter('SEMUA');
       await loadOrders(1, 'SEMUA');
 
@@ -255,6 +324,9 @@ export default function App() {
     setTotalOrders(0);
     setStatusFilter('SEMUA');
 
+    setAiDescription('');
+    setAiDraft(null);
+
     setMessage('Anda telah logout.');
   }
 
@@ -269,7 +341,7 @@ export default function App() {
     }).format(value);
 
   // =====================================
-  // DASHBOARD
+  // MAIN DASHBOARD
   // =====================================
   return (
     <main className="shell">
@@ -388,6 +460,106 @@ export default function App() {
             </div>
           </section>
 
+          {/* =================================
+              GROQ AI ASSISTANT
+          ================================= */}
+          <section className="panel">
+            <h2>Buat Draf Pesanan dengan AI</h2>
+
+            <p>
+              Jelaskan kebutuhan laundry menggunakan bahasa biasa.
+              Groq AI akan membantu menyusun data pesanan.
+            </p>
+
+            <form onSubmit={generateAiDraft}>
+              <label>
+                Deskripsi Pesanan
+
+                <textarea
+                  value={aiDescription}
+                  onChange={(e) => {
+                    setAiDescription(e.target.value);
+                    setAiDraft(null);
+                  }}
+                  placeholder="Contoh: Buat pesanan untuk Annisa, cuci setrika 3 kg, jangan gunakan pewangi."
+                  minLength={5}
+                  maxLength={1000}
+                  rows={4}
+                  required
+                />
+              </label>
+
+              <button
+                className="primary"
+                type="submit"
+                disabled={
+                  aiLoading ||
+                  aiDescription.trim().length < 5
+                }
+              >
+                {aiLoading
+                  ? 'AI sedang memproses...'
+                  : 'Buat Draf dengan Groq AI'}
+              </button>
+            </form>
+
+            {/* AI DRAFT PREVIEW */}
+            {aiDraft && (
+              <div className="ai-draft">
+                <h3>Pratinjau Draf AI</h3>
+
+                <p>
+                  <strong>Nama pelanggan:</strong>{' '}
+                  {aiDraft.customer}
+                </p>
+
+                <p>
+                  <strong>Layanan:</strong>{' '}
+                  {aiDraft.service}
+                </p>
+
+                <p>
+                  <strong>Berat:</strong>{' '}
+                  {aiDraft.weightKg} kg
+                </p>
+
+                <p>
+                  <strong>Catatan:</strong>{' '}
+                  {aiDraft.notes || '-'}
+                </p>
+
+                <p>
+                  <strong>Harga:</strong> Ditentukan melalui
+                  form pesanan.
+                </p>
+
+                <div className="ai-draft-actions">
+                  <button
+                    className="primary"
+                    type="button"
+                    onClick={applyAiDraft}
+                  >
+                    Gunakan Draf ke Form
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setAiDraft(null)}
+                  >
+                    Buang Draf
+                  </button>
+                </div>
+
+                <p>
+                  <small>
+                    Periksa kembali data sebelum menyimpan.
+                    AI tidak menyimpan pesanan secara otomatis.
+                  </small>
+                </p>
+              </div>
+            )}
+          </section>
+
           {/* ADD ORDER */}
           <section className="panel">
             <h2>Tambah Pesanan</h2>
@@ -395,6 +567,7 @@ export default function App() {
             <form onSubmit={addOrder}>
               <label>
                 Nama Pelanggan
+
                 <input
                   value={customer}
                   onChange={(e) => setCustomer(e.target.value)}
@@ -404,6 +577,7 @@ export default function App() {
 
               <label>
                 Layanan
+
                 <select
                   value={service}
                   onChange={(e) => setService(e.target.value)}
@@ -417,6 +591,7 @@ export default function App() {
 
               <label>
                 Berat (kg)
+
                 <input
                   type="number"
                   min="0.1"
@@ -431,6 +606,7 @@ export default function App() {
 
               <label>
                 Harga per kg (Rp)
+
                 <input
                   type="number"
                   min="1"
@@ -444,6 +620,7 @@ export default function App() {
 
               <label>
                 Catatan
+
                 <input
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
@@ -473,6 +650,7 @@ export default function App() {
             {/* FILTER STATUS */}
             <label>
               Filter Status
+
               <select
                 value={statusFilter}
                 onChange={(e) =>
@@ -513,6 +691,7 @@ export default function App() {
 
                   <label>
                     Status
+
                     <select
                       value={order.status}
                       onChange={(e) =>

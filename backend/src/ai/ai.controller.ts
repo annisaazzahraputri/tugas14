@@ -1,17 +1,52 @@
-import { BadGatewayException, BadRequestException, Body, Controller, Post, UseGuards } from '@nestjs/common';
-import { IsString, MaxLength, MinLength } from 'class-validator';
-import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
 
-class AiDraftDto { @IsString() @MinLength(5) @MaxLength(1000) description: string; }
+import {
+  IsString,
+  MaxLength,
+  MinLength,
+} from 'class-validator';
+
+import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { AiService } from './ai.service';
+
+class AiDraftDto {
+  @IsString()
+  @MinLength(5)
+  @MaxLength(1000)
+  description: string;
+}
+
 @Controller('ai')
 @UseGuards(JwtAuthGuard)
 export class AiController {
+  constructor(
+    private readonly aiService: AiService,
+  ) {}
+
   @Post('laundry-draft')
   async createDraft(@Body() body: AiDraftDto) {
-    if (!process.env.GEMINI_API_KEY) throw new BadGatewayException('Layanan AI belum dikonfigurasi');
-    // TODO Pekan 13: panggil provider AI dari backend, parse JSON, lalu normalisasi setiap field.
-    // Output hanya draft untuk ditinjau pengguna; jangan simpan otomatis ke database.
-    if (!body.description.trim()) throw new BadRequestException('Deskripsi tidak boleh kosong');
-    return { draft: { serviceSuggestion: 'Cuci reguler', note: body.description.trim().slice(0, 250) }, requiresConfirmation: true };
+    const description = body.description.trim();
+
+    if (description.length < 5) {
+      throw new BadRequestException(
+        'Deskripsi minimal 5 karakter',
+      );
+    }
+
+    const draft = await this.aiService.generateDraft(
+      description,
+    );
+
+    return {
+      message: 'Draf pesanan berhasil dibuat oleh AI Groq',
+      draft,
+      requiresConfirmation: true,
+    };
   }
 }
